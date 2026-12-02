@@ -200,7 +200,9 @@ Browsers may call `/signin` from the origins in `SIGNIN_CORS_ORIGINS`: an
 allowed origin's preflight is answered with `GET, POST, OPTIONS` and the
 `Content-Type` and `DPoP` headers. With origins configured, every `/signin`
 response carries `Vary: Origin`, whether or not the request had an `Origin`.
-Any other origin gets no CORS headers, and `/exchange` sends none.
+Any other origin gets no CORS headers. `POST /exchange` answers browsers only
+from the origins in `EXCHANGE_CORS_ORIGINS` (preflight `POST, OPTIONS` with
+`Authorization`, `Content-Type` and `DPoP`); unset, it sends no CORS headers.
 
 ## Token
 
