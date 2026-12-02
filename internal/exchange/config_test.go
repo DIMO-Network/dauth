@@ -14,6 +14,7 @@ func setEnv(t *testing.T, env map[string]string) {
 	for _, k := range []string{
 		"EXCHANGE_ISSUER", "EXCHANGE_AUDIENCE", "ORG_HOST_URL", "ORG_HOST_TIMEOUT", "DAUTH_DID",
 		"EXCHANGE_LIVE_TTL", "EXCHANGE_HISTORICAL_TTL", "EXCHANGE_SIGNING_KEY_1", "ENABLE_PPROF",
+		"EXCHANGE_CORS_ORIGINS",
 	} {
 		t.Setenv(k, "")
 	}
@@ -96,4 +97,31 @@ func TestEnabledConfigIsComplete(t *testing.T) {
 	assert.Equal(t, testIssuer, c.Issuer)
 	assert.Equal(t, testOrg, c.OrgHostURL)
 	assert.Equal(t, []string{testKey}, c.SigningKeys)
+}
+
+// EXCHANGE_CORS_ORIGINS lists the browser origins that may call /exchange (the
+// login exchanges its own session for a car's document tokens). Unset, none
+// may: the default stays server-to-server only.
+func TestExchangeCORSOrigins(t *testing.T) {
+	base := map[string]string{
+		"EXCHANGE_ISSUER": testIssuer, "ORG_HOST_URL": testOrg, "DAUTH_DID": testDID,
+		"EXCHANGE_SIGNING_KEY_1": testKey,
+	}
+	setEnv(t, base)
+	c, err := Load()
+	require.NoError(t, err)
+	assert.Empty(t, c.CORSOrigins)
+
+	base["EXCHANGE_CORS_ORIGINS"] = "https://login.dev.dimo.org, http://localhost:3000"
+	setEnv(t, base)
+	c, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://login.dev.dimo.org", "http://localhost:3000"}, c.CORSOrigins)
+
+	for _, bad := range []string{"https://login.dev.dimo.org/", "https://*.dimo.org", "HTTPS://login.dev.dimo.org", "login.dev.dimo.org", "https://login.dev.dimo.org:443"} {
+		base["EXCHANGE_CORS_ORIGINS"] = bad
+		setEnv(t, base)
+		_, err = Load()
+		assert.ErrorContains(t, err, "EXCHANGE_CORS_ORIGINS", bad)
+	}
 }

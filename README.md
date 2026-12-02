@@ -346,6 +346,7 @@ arithmetic.
 | `DATABASE_URL` | | | Postgres challenge store; unset = in-memory, single replica |
 | `EXCHANGE_ISSUER` | with `ORG_HOST_URL` | | `iss` of access tokens |
 | `EXCHANGE_AUDIENCE` | | `dq` | Default `aud` of access tokens |
+| `EXCHANGE_CORS_ORIGINS` | | | Browser origins allowed to call `POST /exchange` (comma-separated, the same rules as `SIGNIN_CORS_ORIGINS`), for the login exchanging its own session for a car's document tokens; empty sends no CORS headers and keeps `/exchange` server-to-server only |
 | `EXCHANGE_SIGNING_KEY_1…N` | with `ORG_HOST_URL` | | PEM RSA keys, first active |
 | `ORG_HOST_URL` | | | Org host that answers `/authorize`. Unset disables `/exchange` (see below) |
 | `ORG_HOST_TIMEOUT` | | `10s` | Per-call timeout |

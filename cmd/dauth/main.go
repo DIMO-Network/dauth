@@ -124,7 +124,8 @@ func run(log zerolog.Logger) error {
 		Strs("signin_trusted_proxies", prefixStrings(cfg.TrustedProxies)).
 		Bool("exchange_enabled", exchangeCfg.Enabled())
 	if exchangeCfg.Enabled() {
-		startup = startup.Str("exchange_issuer", exchangeCfg.Issuer).Str("org_host", exchangeCfg.OrgHostURL).Str("dauth_did", exchangeCfg.DauthDID)
+		startup = startup.Str("exchange_issuer", exchangeCfg.Issuer).Str("org_host", exchangeCfg.OrgHostURL).Str("dauth_did", exchangeCfg.DauthDID).
+			Strs("exchange_cors_origins", exchangeCfg.CORSOrigins)
 	}
 	startup.Msg("dauth started")
 	return group.Wait()
@@ -170,6 +171,8 @@ func newPublicHandler(signin http.Handler, ex *exchange.Surface) http.Handler {
 	mux.Handle("/signin/", http.StripPrefix("/signin", signin))
 	if ex != nil {
 		mux.Handle("POST /exchange", ex.Exchange)
+		// A browser's preflight: the surface answers it for EXCHANGE_CORS_ORIGINS.
+		mux.Handle("OPTIONS /exchange", ex.Exchange)
 		mux.Handle("/exchange/", http.StripPrefix("/exchange", ex.WellKnown))
 	}
 	return mux
@@ -283,7 +286,7 @@ func buildExchange(cfg config.Config, ecfg exchange.Config, keys *keyset.KeySet,
 		ExchangeURL: exchangeURL,
 		Log:         log,
 	}
-	return exchange.NewSurface(h, identity, wellKnown), nil
+	return exchange.NewSurface(h, identity, wellKnown, ecfg.CORSOrigins), nil
 }
 
 // newDIDVerifier checks signatures against the keys DID documents in the

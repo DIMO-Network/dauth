@@ -184,6 +184,10 @@ func TestPublicHandlerExchangeEnabled(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/exchange/keys", nil))
 	assert.Equal(t, "wk/keys", rec.Body.String())
+	// A browser's preflight reaches the surface, which answers it (or not).
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("OPTIONS", "/exchange", nil))
+	assert.Equal(t, "exchange/exchange", rec.Body.String())
 }
 
 // Disabled exchange skips its keys and org host entirely: no signing keys are
