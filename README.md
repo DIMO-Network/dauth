@@ -436,16 +436,16 @@ client IP (`remote`) next to the DID (`did`). Together they link a person's
 DID to a network address, so treat these logs as personal data in retention
 and access.
 
-`values-prod.yaml` sets `requireExchangeConfig: true`: rendering fails unless
-`env.ORG_HOST_URL` and `env.DAUTH_DID` are set to real values (no
-`REPLACE_WITH` placeholder). It also sets both to `null`, so prod never
-inherits dev's values from `values.yaml` through Helm's merge.
-
-Setting `requireExchangeConfig: false` with no `env.ORG_HOST_URL` renders a
-release with `/exchange` disabled; the ExternalSecret then omits
+Prod runs without `/exchange` for now: `values-prod.yaml` sets
+`env.ORG_HOST_URL` and `env.DAUTH_DID` to `null`, so prod never inherits dev's
+values from `values.yaml` through Helm's merge, and `requireExchangeConfig:
+false`, so it renders with `/exchange` disabled. The ExternalSecret then omits
 `EXCHANGE_SIGNING_KEY_1`, so that secret need not exist. CI renders prod values
-this way to keep it working. Prod stays at `true` until running without
-`/exchange` is decided.
+this way.
+
+To turn `/exchange` on in prod, set both values and `requireExchangeConfig:
+true`. Rendering then fails unless both are real values (no `REPLACE_WITH`
+placeholder); CI keeps that guard working too.
 
 Prod's image is promoted by PR. `buildpushdev` writes each main push's SHA to
 `values.yaml`'s `image.tag` only, for dev. `values-prod.yaml` sets an empty
