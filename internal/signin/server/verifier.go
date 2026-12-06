@@ -32,7 +32,16 @@ type VerificationMethod struct {
 	PublicKeyMultibase string
 }
 
-// Directory answers which keys a DID currently publishes.
+// Service is one service entry a DID document publishes.
+type Service struct {
+	// ID is the entry's id as the document gives it: did-directory writes
+	// "#<fragment>"; "<did>#<fragment>" is the absolute form.
+	ID       string
+	Type     string
+	Endpoint string
+}
+
+// Directory answers which keys and services a DID currently publishes.
 type Directory interface {
 	// VerificationMethods resolves did and returns its verification methods.
 	// It returns ErrDIDNotFound for a DID the directory does not hold (404),
@@ -40,6 +49,9 @@ type Directory interface {
 	// that is not a valid DID (isDID; no request is made), and
 	// wraps ErrDirectory for any other failure, which a retry may get past.
 	VerificationMethods(ctx context.Context, did string) ([]VerificationMethod, error)
+	// Services resolves did and returns its service entries, with the
+	// errors of VerificationMethods.
+	Services(ctx context.Context, did string) ([]Service, error)
 	// RotationKeys returns the rotation keys of did's head operation, as
 	// did:key strings: the keys that may sign the DID's next operation. It
 	// wraps ErrDIDUnusable for a DID that is not valid (no request is made)
@@ -73,25 +85,50 @@ func (d *DirectoryClient) VerificationMethods(ctx context.Context, did string) (
 	defer cancel()
 	doc, err := d.Client.Resolve(ctx, did)
 	if err != nil {
-		// Only answers that say the DID itself is the problem are terminal.
-		// Everything else (a timeout, 408, 429, any other 4xx, a 5xx) is the
-		// directory failing to answer, which a retry may get past.
-		var se *client.StatusError
-		switch {
-		case errors.Is(err, client.ErrNotFound):
-			return nil, ErrDIDNotFound
-		case errors.Is(err, client.ErrGone):
-			return nil, fmt.Errorf("%w: %v", ErrDIDUnusable, err)
-		case errors.As(err, &se) && (se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity):
-			return nil, fmt.Errorf("%w: directory answered %d", ErrDIDUnusable, se.Status)
-		}
-		return nil, fmt.Errorf("%w: %v", ErrDirectory, err)
+		return nil, resolveError(err)
 	}
 	out := make([]VerificationMethod, 0, len(doc.VerificationMethod))
 	for _, vm := range doc.VerificationMethod {
 		out = append(out, VerificationMethod{ID: vm.ID, PublicKeyMultibase: vm.PublicKeyMultibase})
 	}
 	return out, nil
+}
+
+// Services implements Directory. It resolves the same document as
+// VerificationMethods, with the same refusal of an invalid DID and the same
+// error mapping.
+func (d *DirectoryClient) Services(ctx context.Context, did string) ([]Service, error) {
+	if !isDID(did) {
+		return nil, fmt.Errorf("%w: not a valid DID", ErrDIDUnusable)
+	}
+	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
+	defer cancel()
+	doc, err := d.Client.Resolve(ctx, did)
+	if err != nil {
+		return nil, resolveError(err)
+	}
+	out := make([]Service, 0, len(doc.Service))
+	for _, s := range doc.Service {
+		out = append(out, Service{ID: s.ID, Type: s.Type, Endpoint: s.ServiceEndpoint})
+	}
+	return out, nil
+}
+
+// resolveError maps a failed resolve. Only answers that say the DID itself is
+// the problem are terminal: ErrDIDNotFound for 404, ErrDIDUnusable for 410,
+// 400 and 422. Everything else (a timeout, 408, 429, any other 4xx, a 5xx) is
+// the directory failing to answer, which a retry may get past: ErrDirectory.
+func resolveError(err error) error {
+	var se *client.StatusError
+	switch {
+	case errors.Is(err, client.ErrNotFound):
+		return ErrDIDNotFound
+	case errors.Is(err, client.ErrGone):
+		return fmt.Errorf("%w: %v", ErrDIDUnusable, err)
+	case errors.As(err, &se) && (se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity):
+		return fmt.Errorf("%w: directory answered %d", ErrDIDUnusable, se.Status)
+	}
+	return fmt.Errorf("%w: %v", ErrDirectory, err)
 }
 
 // RotationKeys implements Directory. The DID document does not carry
