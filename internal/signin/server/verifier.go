@@ -134,8 +134,13 @@ func profileOf(did, docID string, services []Service, controlled bool) (*app.Pro
 	}
 	in := make([]app.Service, 0, len(services))
 	for _, s := range services {
-		// The absolute form of this DID's own service ids is the relative one.
-		in = append(in, app.Service{ID: strings.TrimPrefix(s.ID, did), Type: s.Type, Endpoint: s.Endpoint})
+		// The absolute form of this DID's own service ids, "<did>#id", is the
+		// relative one, "#id". Nothing else is rewritten.
+		id := s.ID
+		if strings.HasPrefix(id, did+"#") {
+			id = id[len(did):]
+		}
+		in = append(in, app.Service{ID: id, Type: s.Type, Endpoint: s.Endpoint})
 	}
 	p, err := app.ReadProfile(in, controlled)
 	if err != nil {

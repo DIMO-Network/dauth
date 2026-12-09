@@ -105,6 +105,14 @@ func TestAppAudienceRefusals(t *testing.T) {
 			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
 		},
 		{
+			name: "the DID glued to dimo_app without '#'",
+			setup: func(e *testEnv) {
+				e.publish(testApp, Service{ID: testApp + "dimo_app", Type: "DimoApp", Endpoint: "Fleet Example"})
+			},
+			audience: []string{testApp}, scope: "read",
+			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
+		},
+		{
 			name:     "DimoApp under another id",
 			setup:    func(e *testEnv) { e.publish(testApp, Service{ID: "#app", Type: "DimoApp", Endpoint: "Fleet Example"}) },
 			audience: []string{testApp}, scope: "read",
