@@ -45,7 +45,7 @@ func (e *testEnv) appChallenge(t *testing.T, audience []string, scope string) (i
 	return e.post(t, "/challenge", map[string]any{"did": testDID, "audience": audience, "scope": scope, "jkt": e.holder.Thumbprint()})
 }
 
-// An app DID whose document carries #dimo_app is an audience: the challenge
+// An app DID whose document carries a valid app profile is an audience: the challenge
 // names it, and the store keeps it as the token's aud.
 func TestAppAudienceAccepted(t *testing.T) {
 	for name, services := range map[string][]Service{
@@ -121,6 +121,38 @@ func TestAppAudienceRefusals(t *testing.T) {
 		{
 			name:     "empty endpoint",
 			setup:    func(e *testEnv) { e.publish(testApp, Service{ID: "#dimo_app", Type: "DimoApp"}) },
+			audience: []string{testApp}, scope: "read",
+			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
+		},
+		{
+			name: "a profile on a controlled (car) DID",
+			setup: func(e *testEnv) {
+				e.publish(testApp, appProfile...)
+				e.directory.controlled = map[string]bool{testApp: true}
+			},
+			audience: []string{testApp}, scope: "read",
+			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
+		},
+		{
+			name:     "a whitespace-only name",
+			setup:    func(e *testEnv) { e.publish(testApp, Service{ID: "#dimo_app", Type: "DimoApp", Endpoint: "   "}) },
+			audience: []string{testApp}, scope: "read",
+			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
+		},
+		{
+			name: "a redirect with no valid name",
+			setup: func(e *testEnv) {
+				e.publish(testApp, Service{ID: "#dimo_app", Type: "DimoApp", Endpoint: " padded "}, appProfile[1])
+			},
+			audience: []string{testApp}, scope: "read",
+			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
+		},
+		{
+			name: "a document whose id is another DID",
+			setup: func(e *testEnv) {
+				e.publish(testApp, appProfile...)
+				e.directory.docIDs = map[string]string{testApp: "did:dimo:other"}
+			},
 			audience: []string{testApp}, scope: "read",
 			status: http.StatusBadRequest, code: "invalid_request", resolves: 1,
 		},
@@ -325,7 +357,12 @@ func TestAppSignInEndToEnd(t *testing.T) {
 // directory serves them, and its status codes mapped as for /token, with
 // 400 in place of 401.
 func TestAppAudienceThroughDirectoryClient(t *testing.T) {
-	const noProfile = "did:dimo:noprofile"
+	const (
+		noProfile = "did:dimo:noprofile"
+		carApp    = "did:dimo:car"
+		wrongID   = "did:dimo:wrongid"
+		badName   = "did:dimo:badname"
+	)
 	docs := map[string]any{
 		testApp: map[string]any{"id": testApp, "verificationMethod": []any{}, "service": []map[string]string{
 			{"id": "#dimo_app", "type": "DimoApp", "serviceEndpoint": "Fleet Example"},
@@ -333,6 +370,15 @@ func TestAppAudienceThroughDirectoryClient(t *testing.T) {
 		}},
 		noProfile: map[string]any{"id": noProfile, "verificationMethod": []any{}, "service": []map[string]string{
 			{"id": "#dimo_org_host", "type": "DimoOrgHost", "serviceEndpoint": "https://host.example"},
+		}},
+		carApp: map[string]any{"id": carApp, "verificationMethod": []any{}, "dimoControl": map[string]any{"era": 1}, "service": []map[string]string{
+			{"id": "#dimo_app", "type": "DimoApp", "serviceEndpoint": "Fleet Example"},
+		}},
+		wrongID: map[string]any{"id": "did:dimo:other", "verificationMethod": []any{}, "service": []map[string]string{
+			{"id": "#dimo_app", "type": "DimoApp", "serviceEndpoint": "Fleet Example"},
+		}},
+		badName: map[string]any{"id": badName, "verificationMethod": []any{}, "service": []map[string]string{
+			{"id": "#dimo_app", "type": "DimoApp", "serviceEndpoint": "   "},
 		}},
 	}
 	var dirStatus atomic.Int32
@@ -362,6 +408,12 @@ func TestAppAudienceThroughDirectoryClient(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status, body)
 	assert.Equal(t, "invalid_request", body["error"])
 
+	for _, did := range []string{carApp, wrongID, badName} {
+		status, body = e.appChallenge(t, []string{did}, "read")
+		assert.Equal(t, http.StatusBadRequest, status, did)
+		assert.Equal(t, "invalid_request", body["error"], did)
+	}
+
 	status, body = e.appChallenge(t, []string{"did:dimo:nobody"}, "read")
 	assert.Equal(t, http.StatusBadRequest, status, body)
 	assert.Equal(t, "invalid_request", body["error"])
@@ -371,6 +423,8 @@ func TestAppAudienceThroughDirectoryClient(t *testing.T) {
 		want      int
 		code      string
 	}{
+		{http.StatusBadRequest, http.StatusBadRequest, "invalid_request"},
+		{http.StatusRequestTimeout, http.StatusServiceUnavailable, "server_error"},
 		{http.StatusGone, http.StatusBadRequest, "invalid_request"},
 		{http.StatusUnprocessableEntity, http.StatusBadRequest, "invalid_request"},
 		{http.StatusTooManyRequests, http.StatusServiceUnavailable, "server_error"},
@@ -391,7 +445,7 @@ func TestAppAudienceThroughDirectoryClient(t *testing.T) {
 
 	// The client applies isDID itself, as for verification methods.
 	before := hits.Load()
-	_, err := (&DirectoryClient{Client: client.New(dir.URL)}).Services(context.Background(), "did:dimo:a/../x")
+	_, err := (&DirectoryClient{Client: client.New(dir.URL)}).AppProfile(context.Background(), "did:dimo:a/../x")
 	assert.ErrorIs(t, err, ErrDIDUnusable)
 	assert.Equal(t, before, hits.Load(), "an invalid DID never reaches the directory")
 }

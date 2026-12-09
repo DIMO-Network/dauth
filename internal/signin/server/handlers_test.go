@@ -14,6 +14,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/DIMO-Network/did-directory/pkg/app"
 	"io"
 	"math/big"
 	"net/http"
@@ -57,12 +58,16 @@ type fakeDirectory struct {
 	headErr  error
 	heads    atomic.Int32
 	// services is each DID's service entries; serviceResolves counts
-	// Services calls. A DID is held when it is in docs.
+	// AppProfile calls. A DID is held when it is in docs. controlled marks
+	// the DIDs whose document has dimoControl (cars); docIDs overrides the
+	// id a DID's document carries (default: the DID itself).
 	services        map[string][]Service
+	controlled      map[string]bool
+	docIDs          map[string]string
 	serviceResolves atomic.Int32
 }
 
-func (d *fakeDirectory) Services(ctx context.Context, did string) ([]Service, error) {
+func (d *fakeDirectory) AppProfile(ctx context.Context, did string) (*app.Profile, error) {
 	d.serviceResolves.Add(1)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDirectory, err)
@@ -73,7 +78,11 @@ func (d *fakeDirectory) Services(ctx context.Context, did string) ([]Service, er
 	if _, ok := d.docs[did]; !ok {
 		return nil, ErrDIDNotFound
 	}
-	return d.services[did], nil
+	docID, ok := d.docIDs[did]
+	if !ok {
+		docID = did
+	}
+	return profileOf(did, docID, d.services[did], d.controlled[did])
 }
 
 // All three lookups fail on a cancelled context the way DirectoryClient does: the

@@ -116,15 +116,19 @@ The token has `sub` = the person's DID, `aud` = `[<app DID>]`, `scope` =
 `read` and `cnf.jkt` = the app's key.
 
 An `audience` value that is not on the static list is allowed when it is a
-valid `did:dimo` DID whose current document has `#dimo_app` with type
-`DimoApp` and a non-empty endpoint. dauth checks only that the service is
-there; the directory validates the profile when it is published. With an app
-DID in the audience:
+valid `did:dimo` DID whose current document carries a valid app profile.
+dauth checks the profile against did-directory's own rules (`pkg/app`): the
+`#dimo_app` service is there, the name and redirect URIs obey the rules, and
+the document is not a car's (a document with `dimoControl`). It also checks
+that the document's `id` is the DID asked for. It does not check that `jkt` is
+the app's key: the profile publishes no key, so the `jkt` is the app's own
+claim. With an app DID in the audience:
 
 - it must be the only value, or the answer is 400 `invalid_request`;
 - the scope must be exactly `read`, or the answer is 400 `invalid_scope`;
-- a DID with no profile, or one the directory does not hold (404) or will not
-  serve (400, 410, 422), is 400 `invalid_request`;
+- a DID with no valid profile (none, one that breaks the rules, or a car's),
+  a document whose `id` is another DID, or one the directory does not hold
+  (404) or will not serve (400, 410, 422), is 400 `invalid_request`;
 - a directory that does not answer (a timeout, 408, 429, any other 4xx, a
   5xx) is 503 `server_error` with `Retry-After: 1`: ask for the challenge
   again.

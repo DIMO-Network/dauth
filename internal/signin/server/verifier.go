@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
+	"github.com/DIMO-Network/did-directory/pkg/app"
 	"github.com/DIMO-Network/did-directory/pkg/client"
 	"github.com/DIMO-Network/did-directory/pkg/didkey"
 )
@@ -49,9 +51,13 @@ type Directory interface {
 	// that is not a valid DID (isDID; no request is made), and
 	// wraps ErrDirectory for any other failure, which a retry may get past.
 	VerificationMethods(ctx context.Context, did string) ([]VerificationMethod, error)
-	// Services resolves did and returns its service entries, with the
-	// errors of VerificationMethods.
-	Services(ctx context.Context, did string) ([]Service, error)
+	// AppProfile resolves did and returns the app profile its document
+	// carries, read with did-directory's own rules (package app): nil when
+	// the document has no #dimo_app service. It returns the errors of
+	// VerificationMethods, wraps ErrDIDUnusable for a document whose id is not
+	// did, and wraps ErrAppProfile for a profile that breaks the rules or sits
+	// on a controlled (car) DID.
+	AppProfile(ctx context.Context, did string) (*app.Profile, error)
 	// RotationKeys returns the rotation keys of did's head operation, as
 	// did:key strings: the keys that may sign the DID's next operation. It
 	// wraps ErrDIDUnusable for a DID that is not valid (no request is made)
@@ -64,6 +70,10 @@ type Directory interface {
 // (400, 422), or the DID is not syntactically valid and was never sent.
 // Retrying cannot help, so the sign-in is refused.
 var ErrDIDUnusable = errors.New("DID not usable")
+
+// ErrAppProfile means the document carries an app profile that breaks
+// did-directory's rules, or carries one while being a controlled (car) DID.
+var ErrAppProfile = errors.New("invalid app profile")
 
 // resolveTimeout bounds one directory resolve.
 const resolveTimeout = 5 * time.Second
@@ -94,10 +104,10 @@ func (d *DirectoryClient) VerificationMethods(ctx context.Context, did string) (
 	return out, nil
 }
 
-// Services implements Directory. It resolves the same document as
+// AppProfile implements Directory. It resolves the same document as
 // VerificationMethods, with the same refusal of an invalid DID and the same
 // error mapping.
-func (d *DirectoryClient) Services(ctx context.Context, did string) ([]Service, error) {
+func (d *DirectoryClient) AppProfile(ctx context.Context, did string) (*app.Profile, error) {
 	if !isDID(did) {
 		return nil, fmt.Errorf("%w: not a valid DID", ErrDIDUnusable)
 	}
@@ -107,11 +117,31 @@ func (d *DirectoryClient) Services(ctx context.Context, did string) ([]Service, 
 	if err != nil {
 		return nil, resolveError(err)
 	}
-	out := make([]Service, 0, len(doc.Service))
+	services := make([]Service, 0, len(doc.Service))
 	for _, s := range doc.Service {
-		out = append(out, Service{ID: s.ID, Type: s.Type, Endpoint: s.ServiceEndpoint})
+		services = append(services, Service{ID: s.ID, Type: s.Type, Endpoint: s.ServiceEndpoint})
 	}
-	return out, nil
+	return profileOf(did, doc.ID, services, doc.DimoControl != nil)
+}
+
+// profileOf reads the app profile of the document docID, which was resolved
+// for did, with did-directory's rules. A document that is not did's is
+// unusable, a terminal answer, not a directory failure. controlled is whether
+// the document has dimoControl.
+func profileOf(did, docID string, services []Service, controlled bool) (*app.Profile, error) {
+	if docID != did {
+		return nil, fmt.Errorf("%w: the document is not the requested DID's", ErrDIDUnusable)
+	}
+	in := make([]app.Service, 0, len(services))
+	for _, s := range services {
+		// The absolute form of this DID's own service ids is the relative one.
+		in = append(in, app.Service{ID: strings.TrimPrefix(s.ID, did), Type: s.Type, Endpoint: s.Endpoint})
+	}
+	p, err := app.ReadProfile(in, controlled)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAppProfile, err)
+	}
+	return p, nil
 }
 
 // resolveError maps a failed resolve. Only answers that say the DID itself is

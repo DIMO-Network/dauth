@@ -492,9 +492,9 @@ func (h *Handlers) appCandidates(requested []string) (apps []string, ok bool) {
 	return apps, true
 }
 
-// checkApp reports whether app's current document publishes an app profile,
+// checkApp reports whether app's current document carries a valid app profile,
 // answering the request itself when it does not: 400 invalid_request for a
-// DID the directory does not hold, will not serve, or that has no profile,
+// DID the directory does not hold, will not serve, or that has no valid profile,
 // and a retryable 503 when the directory does not answer.
 func (h *Handlers) checkApp(w http.ResponseWriter, r *http.Request, app string) bool {
 	ok, err := h.Verifier.IsApp(r.Context(), app)
@@ -502,7 +502,7 @@ func (h *Handlers) checkApp(w http.ResponseWriter, r *http.Request, app string) 
 	case err == nil && ok:
 		return true
 	case err == nil:
-		writeError(w, http.StatusBadRequest, "invalid_request", "the audience DID publishes no app profile (#"+appServiceID+")")
+		writeError(w, http.StatusBadRequest, "invalid_request", "the audience DID has no valid app profile")
 	case errors.Is(err, ErrDIDNotFound):
 		writeError(w, http.StatusBadRequest, "invalid_request", "the audience DID is not in the directory")
 	case errors.Is(err, ErrDIDUnusable):
